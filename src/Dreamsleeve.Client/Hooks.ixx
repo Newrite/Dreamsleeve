@@ -391,8 +391,26 @@ public:
     return REL::Relocation<RE::BSLightingShaderProperty*()>{Address::LightingFactory}();
   }
 
+  bool CloneUsesAllocationBase()
+  {
+    if (!REL::Module::IsSE() || REL::Module::get().version() != REL::Version{1, 5, 97, 0}) return false;
+
+    // STB FixBoneTreeClone replaces `mov [rax], rsi; lea rbx, [rax+8]`
+    // with `mov rbx, rax; nop x4`. The DLL can be present without the patch.
+    constexpr std::uint8_t useBase[] = {0x48, 0x8B, 0xD8, 0x90, 0x90, 0x90, 0x90};
+    const auto* publish = reinterpret_cast<const std::uint8_t*>(REL::ID(69350).address() + 0xAF);
+    if (std::memcmp(publish, useBase, sizeof(useBase)) != 0) return false;
+    logger::info("Phantom capture: detected STB FixBoneTreeClone, keeping native bone arrays");
+    return true;
+  }
+
   void Normalize(RE::BSFlattenedBoneTree& tree)
   {
+    // First capture runs after SKSE post-load patches. In the fixed layout
+    // the destructor already owns the base; subtracting a cookie frees base-8.
+    static const bool usesBase = CloneUsesAllocationBase();
+    if (usesBase) return;
+
     auto& data = tree.GetRuntimeData();
     if (!data.boneEntries) return;
     if (!data.numBones)

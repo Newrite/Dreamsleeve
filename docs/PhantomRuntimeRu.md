@@ -231,11 +231,24 @@ buffer только когда оба флага ложны. releaseBuffer вы�
 | BoneEntry size | `80` | `80` | clone copy stride |
 
 BoneEntry: local +0, world +34, parent +68, node +70, name +78. На всех
-трёх runtime Clone выделяет `numBones * 0x80 + 8`, сохраняет число в
+трёх runtime штатный Clone выделяет `numBones * 0x80 + 8`, сохраняет число в
 array cookie, а entries указывает на allocation +8. Destructor освобождает
 entries напрямую. `Normalize` переносит только массив клона в allocation
 без cookie и сохраняет владение строками; живое дерево не исправляет.
 Используется `GetRuntimeData()`, чтобы VR получал свои numBones/entries.
+
+Исключение на SE 1.5.97: `FixBoneTreeClone` из STB меняет выдачу массива
+в `69350+0xAF` на `mov rbx, rax` и четыре `nop`. При первом захвате
+`Normalize` проверяет эти семь байт. При совпадении массив уже начинается
+с адреса выделения, его оставляем деструктору без копирования и `free`.
+Наличие STB.dll само по себе не меняет поведение.
+
+Проверка с двумя перезапусками SE: при `BoneTreeClone: ACTIVE` в логе STB
+захватить модель, сменить экипировку и дождаться новой публикации. Под отладчиком
+проверить, что `boneEntries` клона не меняется в `Normalize` и при уничтожении
+освобождается один раз. Повторить с `FixBoneTreeClone=0`: для непустого массива
+должна остаться штатная замена с освобождением старого блока по `entries - 8`.
+В обоих случаях проверить обновление внешности на втором клиенте.
 
 NiStream loader registry — указатель на string → no-argument factory map.
 Map: buckets +8, table +10, count +18; entry: next +0, name +8, factory +10.
